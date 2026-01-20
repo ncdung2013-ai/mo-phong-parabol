@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mô phỏng Đồ thị y = ax²</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Babel Standalone (để biên dịch JSX) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Import Map: Định nghĩa nơi tải thư viện -->
+    <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.2.0",
+    "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+    "lucide-react": "https://esm.sh/lucide-react@0.263.1",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
+    "react/": "https://esm.sh/react@^19.2.3/"
+  }
+}
+</script>
+
+    <style>
+      /* Custom scrollbar */
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-track { background: #f1f1f1; }
+      ::-webkit-scrollbar-thumb { background: #888; border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: #555; }
+
+      /* Animations */
+      @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes slideUp { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: translateY(0); } }
+      .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
+      .animate-slide-up { animation: slideUp 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+      .scrollbar-hide::-webkit-scrollbar { display: none; }
+      .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body class="bg-gray-50 text-gray-800">
+    <div id="root"></div>
+
+    <!-- MAIN SCRIPT -->
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef, useMemo } from 'react';
+        import { createRoot } from 'react-dom/client';
+        // Import tất cả icon cần dùng
+        import { 
+            Info, Play, Pause, ZoomIn, ZoomOut, CheckSquare, Square, 
+            Settings, Palette, Table, Type, Bold, Italic, Underline, 
+            ChevronUp, ChevronDown, Minus, Plus, Hand, Grid, 
+            Camera, RotateCcw, MousePointer2, Check, Copy, X, 
+            Maximize2, Grip, Facebook
+        } from 'lucide-react';
+
+        // --- HELPERS ---
+
+        const gcd = (a, b) => {
+            return b ? gcd(b, a % b) : a;
+        };
+
+        const toFraction = (decimal) => {
+            if (Math.abs(decimal - Math.round(decimal)) < 0.0001) return { n: Math.round(decimal), d: 1 };
+            const len = decimal.toString().length - 2;
+            let denominator = Math.pow(10, len);
+            let numerator = decimal * denominator;
+            const divisor = gcd(Math.abs(numerator), denominator);
+            return { n: numerator / divisor, d: denominator / divisor };
+        };
+
+        const formatNumber = (num) => num.toString().replace('.', ',');
+        const isInteger = (num) => Math.abs(num - Math.round(num)) < 0.001;
+
+        // --- COMPONENTS ---
+
+        // 1. InfoModal
+        const InfoModal = ({ isOpen, onClose }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4 animate-fade-in">
+                    <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden relative">
+                        <div className="flex justify-between items-center p-4 border-b">
+                            <h3 className="text-lg font-bold text-blue-700">Mục đích học tập</h3>
+                            <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-full transition-colors"><X size={24} className="text-gray-500" /></button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <p className="text-gray-700 leading-relaxed">
+                                Ứng dụng này giúp các em quan sát trực tiếp sự thay đổi của đồ thị hàm số 
+                                <span className="font-serif font-bold italic mx-1">y = ax²</span> 
+                                khi hệ số <span className="font-bold">a</span> thay đổi.
+                            </p>
+                            <ul className="list-disc pl-5 space-y-2 text-gray-700">
+                                <li>Quan sát hướng bề lõm của Parabol (lên trên hay xuống dưới).</li>
+                                <li>Nhận xét độ rộng/hẹp của đồ thị khi giá trị tuyệt đối của a thay đổi.</li>
+                                <li>Nhận biết đỉnh Parabol và tính đối xứng của đồ thị.</li>
+                            </ul>
+                            <div className="mt-4 p-3 bg-blue-50 rounded border border-blue-100 text-sm text-blue-800">
+                                <strong>Gợi ý:</strong> Hãy thử kéo thanh trượt từ giá trị dương sang âm và ngược lại để thấy sự khác biệt!
+                            </div>
+                        </div>
+                        <div className="p-4 bg-gray-50 flex justify-end">
+                            <button onClick={onClose} className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors font-medium">Đã hiểu</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 2. SummaryModal
+        const SummaryModal = ({ isOpen, onClose }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4 animate-fade-in backdrop-blur-sm">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[95vh] animate-slide-up">
+                        <div className="flex justify-between items-center px-4 py-3 border-b bg-gray-50 shrink-0">
+                            <h3 className="text-lg font-bold text-gray-800 text-center flex-1 ml-8">
+                                SO SÁNH ĐỒ THỊ HÀM SỐ <span className="font-serif italic">y = ax²</span>
+                            </h3>
+                            <button onClick={onClose} className="p-1.5 hover:bg-gray-200 rounded-full transition-colors text-gray-500 hover:text-red-500"><X size={20} /></button>
+                        </div>
+                        <div className="p-4 overflow-y-auto">
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-collapse border border-gray-300 text-sm">
+                                    <thead>
+                                        <tr className="bg-blue-50">
+                                            <th className="border border-gray-300 p-2 text-gray-800 font-bold w-1/3">Nội dung</th>
+                                            <th className="border border-gray-300 p-2 text-blue-700 font-bold w-1/3"><span className="font-serif italic">a &gt; 0</span></th>
+                                            <th className="border border-gray-300 p-2 text-red-700 font-bold w-1/3"><span className="font-serif italic">a &lt; 0</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td className="border border-gray-300 p-2 font-semibold text-gray-700">Hình dạng đồ thị</td>
+                                            <td className="border border-gray-300 p-2 text-center">Parabol mở lên</td>
+                                            <td className="border border-gray-300 p-2 text-center">Parabol mở xuống</td>
+                                        </tr>
+                                        <tr>
+                                            <td className="border border-gray-300 p-2 font-semibold text-gray-700">Vị trí so với Ox</td>
+                                            <td className="border border-gray-300 p-2 text-center">Phía <span className="font-bold">trên</span> trục hoành</td>
+                                            <td className="border border-gray-300 p-2 text-center">Phía <span className="font-bold">dưới</span> trục hoành</td>
+                                        </tr>
+                                        <tr>
+                                            <td className="border border-gray-300 p-2 font-semibold text-gray-700">Điểm đặc biệt</td>
+                                            <td className="border border-gray-300 p-2 text-center">O là điểm <span className="font-bold text-blue-600">thấp nhất</span></td>
+                                            <td className="border border-gray-300 p-2 text-center">O là điểm <span className="font-bold text-red-600">cao nhất</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td className="border border-gray-300 p-2 font-semibold text-gray-700">Trục đối xứng</td>
+                                            <td className="border border-gray-300 p-2 text-center font-serif">Trục tung Oy</td>
+                                            <td className="border border-gray-300 p-2 text-center font-serif">Trục tung Oy</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div className="mt-4 grid grid-cols-2 gap-4">
+                                <div className="flex flex-col items-center">
+                                    <div className="w-32 h-24 relative">
+                                        <svg viewBox="0 0 100 80" className="w-full h-full overflow-visible">
+                                            <line x1="50" y1="5" x2="50" y2="75" stroke="black" strokeWidth="1.5" strokeLinecap="round" />
+                                            <line x1="5" y1="65" x2="95" y2="65" stroke="black" strokeWidth="1.5" strokeLinecap="round" />
+                                            <polyline points="46 10 50 4 54 10" fill="none" stroke="black" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                            <polyline points="90 61 96 65 90 69" fill="none" stroke="black" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                            <text x="58" y="10" className="font-serif font-bold italic text-xs">y</text>
+                                            <text x="92" y="78" className="font-serif font-bold italic text-xs">x</text>
+                                            <text x="38" y="76" className="font-serif font-bold text-xs">O</text>
+                                            <path d="M 25 15 Q 50 115 75 15" fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" />
+                                        </svg>
+                                    </div>
+                                    <p className="mt-1 text-xs md:text-sm font-semibold text-gray-700">Parabol mở lên</p>
+                                    <p className="text-xs md:text-sm font-serif italic font-bold text-blue-600">(a &gt; 0)</p>
+                                </div>
+                                <div className="flex flex-col items-center">
+                                    <div className="w-32 h-24 relative">
+                                        <svg viewBox="0 0 100 80" className="w-full h-full overflow-visible">
+                                            <line x1="50" y1="5" x2="50" y2="75" stroke="black" strokeWidth="1.5" strokeLinecap="round" />
+                                            <line x1="5" y1="15" x2="95" y2="15" stroke="black" strokeWidth="1.5" strokeLinecap="round" />
+                                            <polyline points="46 10 50 4 54 10" fill="none" stroke="black" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                            <polyline points="90 11 96 15 90 19" fill="none" stroke="black" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                            <text x="58" y="10" className="font-serif font-bold italic text-xs">y</text>
+                                            <text x="92" y="28" className="font-serif font-bold italic text-xs">x</text>
+                                            <text x="40" y="12" className="font-serif font-bold text-xs">O</text>
+                                            <path d="M 25 65 Q 50 -35 75 65" fill="none" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" />
+                                        </svg>
+                                    </div>
+                                    <p className="mt-1 text-xs md:text-sm font-semibold text-gray-700">Parabol mở xuống</p>
+                                    <p className="text-xs md:text-sm font-serif italic font-bold text-red-600">(a &lt; 0)</p>
+                                </div>
+                            </div>
+                            <div className="mt-4 text-center"><p className="text-gray-600 italic font-medium text-sm">"Dấu của a quyết định chiều mở của parabol."</p></div>
+                        </div>
+                        <div className="p-3 bg-gray-50 flex justify-center border-t shrink-0">
+                            <button onClick={onClose} className="px-6 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-bold shadow text-sm">Đóng bảng</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 3. AuthorModal
+        const AuthorModal = ({ isOpen, onClose }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black bg-opacity-60 p-4 animate-fade-in backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden relative transform transition-all scale-100">
+                        <div className="h-24 bg-gradient-to-r from-blue-600 to-indigo-700 flex items-center justify-center relative">
+                            <div className="absolute top-2 right-2">
+                                <button onClick={onClose} className="p-1 bg-white/20 hover:bg-white/30 rounded-full text-white transition-colors"><X size={20} /></button>
+                            </div>
+                            <div className="w-20 h-20 bg-white rounded-full p-1 shadow-lg absolute -bottom-10 flex items-center justify-center">
+                                <span className="text-3xl">👨‍🏫</span>
+                            </div>
+                        </div>
+                        <div className="pt-12 pb-6 px-6 text-center">
+                            <h2 className="text-xl font-bold text-gray-800 mb-1">Ứng dụng Mô phỏng Toán 9</h2>
+                            <p className="text-sm text-gray-500 font-medium mb-4">Phiên bản 1.0</p>
+                            <div className="space-y-3 mb-6">
+                                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                                    <p className="text-xs text-gray-400 uppercase font-bold tracking-wider mb-1">Tác giả</p>
+                                    <p className="text-gray-800 font-bold text-lg">Thầy Nguyễn Chí Dũng</p>
+                                </div>
+                                <div className="flex flex-col gap-2 text-sm text-gray-600">
+                                    <a href="https://www.facebook.com/ncdung2013" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 justify-center p-2 hover:bg-blue-50 hover:text-blue-700 rounded transition-colors cursor-pointer group">
+                                        <Facebook size={18} className="text-blue-600 group-hover:scale-110 transition-transform" />
+                                        <span>Facebook: <span className="font-semibold underline decoration-blue-300 underline-offset-2">Nguyễn Dũng</span></span>
+                                    </a>
+                                    <a href="https://zalo.me/0983033055" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 justify-center p-2 hover:bg-blue-50 hover:text-blue-700 rounded transition-colors cursor-pointer group">
+                                        <div className="w-[18px] h-[18px] flex items-center justify-center rounded bg-blue-500 text-white font-bold text-[10px] leading-none group-hover:scale-110 transition-transform">Z</div>
+                                        <span>Zalo: <span className="font-semibold underline decoration-blue-300 underline-offset-2">0983 033 055</span></span>
+                                    </a>
+                                    <div className="flex items-center gap-2 justify-center p-2 hover:bg-black/5 rounded transition-colors cursor-default">
+                                        <span className="font-bold text-black text-lg leading-none">♪</span>
+                                        <span>TikTok: <span className="font-semibold">Thầy Dũng Full Năng Lượng</span></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="relative">
+                                <div className="absolute inset-0 flex items-center" aria-hidden="true"><div className="w-full border-t border-gray-200"></div></div>
+                                <div className="relative flex justify-center"><span className="px-2 bg-white text-xs text-gray-400">Lời nhắn</span></div>
+                            </div>
+                            <p className="mt-4 text-gray-600 italic font-medium">"Chúc các thầy cô và các em học sinh có những giờ học thú vị!"</p>
+                        </div>
+                        <div className="bg-gray-50 p-3 text-center border-t border-gray-100">
+                            <button onClick={onClose} className="text-blue-600 font-bold text-sm hover:underline">Đóng cửa sổ</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 4. ParabolaGraph
+        const ParabolaGraph = ({ 
+            a, range, onZoomIn, onZoomOut, pointsX = [], showPoints = true,
+            graphColor, axesColor, pointColor, graphStrokeWidth, axesStrokeWidth, pointRadius,
+            textFontSize, textFontFamily, textColor, textBold, textItalic, textUnderline,
+            displayMode, showTable
+        }) => {
+            const svgRef = useRef(null);
+            const [isPanMode, setIsPanMode] = useState(false);
+            const [offset, setOffset] = useState({ x: 0, y: 0 });
+            const [isGraphDragging, setIsGraphDragging] = useState(false);
+            const [graphDragStart, setGraphDragStart] = useState({ x: 0, y: 0 });
+            const [manualLabelPos, setManualLabelPos] = useState(null);
+            const [isLabelDragging, setIsLabelDragging] = useState(false);
+            const labelDragOffsetRef = useRef({ x: 0, y: 0 });
+            const [pointLabelOffsets, setPointLabelOffsets] = useState({});
+            const [activePointLabelDrag, setActivePointLabelDrag] = useState(null);
+            const [showGrid, setShowGrid] = useState(true);
+            const [copyStatus, setCopyStatus] = useState('idle');
+            const [tableCopyStatus, setTableCopyStatus] = useState('idle');
+
+            useEffect(() => { setManualLabelPos(null); }, [a]);
+
+            const VIEWBOX_SIZE = 600;
+            const HALF_SIZE = VIEWBOX_SIZE / 2;
+            const STEP = 0.1;
+            const isNegativeMode = a < 0;
+            const PIXELS_PER_UNIT = useMemo(() => HALF_SIZE / range, [range]);
+
+            const toScreenX = (x) => HALF_SIZE + x * PIXELS_PER_UNIT + offset.x;
+            const toScreenY = (y) => HALF_SIZE - y * PIXELS_PER_UNIT + offset.y; 
+
+            const handleResetView = () => {
+                setOffset({ x: 0, y: 0 });
+                setManualLabelPos(null);
+                setPointLabelOffsets({});
+            };
+
+            const textOutlineStyle = {
+                textShadow: '1.5px 0 #fff, -1.5px 0 #fff, 0 1.5px #fff, 0 -1.5px #fff, 1px 1px #fff, -1px -1px #fff, 1px -1px #fff, -1px 1px #fff, 1px -1px #fff, -1px 1px #fff, 1px -1px #fff, -1px 1px #fff, 1px -1px #fff, -1px 1px #fff',
+                pointerEvents: 'none'
+            };
+
+            const customTextStyle = useMemo(() => ({
+                fontFamily: textFontFamily, fontSize: `${textFontSize}px`, fontWeight: textBold ? 'bold' : 'normal',
+                fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none',
+                fill: textColor, userSelect: 'none', ...textOutlineStyle
+            }), [textFontFamily, textFontSize, textBold, textItalic, textUnderline, textColor]);
+
+            const tickStyle = useMemo(() => ({
+                fontFamily: textFontFamily, fontSize: `${Math.max(10, textFontSize - 3)}px`, fontWeight: textBold ? 'bold' : 'normal',
+                fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none',
+                fill: textColor, userSelect: 'none', ...textOutlineStyle
+            }), [textFontFamily, textFontSize, textBold, textItalic, textUnderline, textColor]);
+
+            const handleGraphMouseDown = (e) => {
+                if (!isPanMode || isLabelDragging || activePointLabelDrag) return;
+                setIsGraphDragging(true);
+                setGraphDragStart({ x: e.clientX - offset.x, y: e.clientY - offset.y });
+            };
+
+            const handleLabelMouseDown = (e) => {
+                e.stopPropagation();
+                setIsLabelDragging(true);
+                const screenX = HALF_SIZE + finalLabelPos.x + offset.x;
+                const screenY = HALF_SIZE + finalLabelPos.y + offset.y;
+                labelDragOffsetRef.current = { x: e.clientX - screenX, y: e.clientY - screenY };
+            };
+
+            const handlePointLabelMouseDown = (e, key) => {
+                e.stopPropagation();
+                const currentOffset = pointLabelOffsets[key] || {x: 0, y: 0};
+                setActivePointLabelDrag({ key, startMouse: { x: e.clientX, y: e.clientY }, startOffset: currentOffset });
+            };
+
+            const handleMouseMove = (e) => {
+                if (isGraphDragging && isPanMode) {
+                    setOffset({ x: e.clientX - graphDragStart.x, y: e.clientY - graphDragStart.y });
+                }
+                if (isLabelDragging) {
+                    const newRelX = e.clientX - HALF_SIZE - offset.x - labelDragOffsetRef.current.x;
+                    const newRelY = e.clientY - HALF_SIZE - offset.y - labelDragOffsetRef.current.y;
+                    setManualLabelPos({ x: newRelX, y: newRelY });
+                }
+                if (activePointLabelDrag) {
+                    const dx = e.clientX - activePointLabelDrag.startMouse.x;
+                    const dy = e.clientY - activePointLabelDrag.startMouse.y;
+                    setPointLabelOffsets(prev => ({
+                        ...prev,
+                        [activePointLabelDrag.key]: { x: activePointLabelDrag.startOffset.x + dx, y: activePointLabelDrag.startOffset.y + dy }
+                    }));
+                }
+            };
+
+            const handleMouseUp = () => { setIsGraphDragging(false); setIsLabelDragging(false); setActivePointLabelDrag(null); };
+            const handleMouseLeave = () => { setIsGraphDragging(false); setIsLabelDragging(false); setActivePointLabelDrag(null); };
+
+            const handleCopyImage = async () => {
+                if (!svgRef.current) return;
+                try {
+                    const svgData = new XMLSerializer().serializeToString(svgRef.current);
+                    const canvas = document.createElement("canvas");
+                    const ctx = canvas.getContext("2d");
+                    const img = new Image();
+                    canvas.width = 1200; canvas.height = 1200;
+                    const svgBlob = new Blob([svgData], { type: "image/svg+xml;charset=utf-8" });
+                    const url = URL.createObjectURL(svgBlob);
+                    img.onload = () => {
+                        if (ctx) {
+                            ctx.clearRect(0, 0, canvas.width, canvas.height);
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            canvas.toBlob(async (blob) => {
+                                if (blob) {
+                                    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+                                    setCopyStatus('copied');
+                                    setTimeout(() => setCopyStatus('idle'), 2000);
+                                    URL.revokeObjectURL(url);
+                                }
+                            }, 'image/png');
+                        }
+                    };
+                    img.src = url;
+                } catch (err) { alert("Không thể sao chép hình ảnh."); }
+            };
+
+            const gridLines = useMemo(() => {
+                const lines = [];
+                const extendedRange = range * 2;
+                for (let i = -Math.ceil(extendedRange); i <= Math.ceil(extendedRange); i++) {
+                    if (i === 0) continue; 
+                    const sx = toScreenX(i);
+                    const sy = toScreenY(i);
+                    if (sx >= -50 && sx <= VIEWBOX_SIZE + 50) lines.push(<line key={`v${i}`} x1={sx} y1={0} x2={sx} y2={VIEWBOX_SIZE} stroke="#e5e7eb" strokeWidth="1" />);
+                    if (sy >= -50 && sy <= VIEWBOX_SIZE + 50) lines.push(<line key={`h${i}`} x1={0} y1={sy} x2={VIEWBOX_SIZE} y2={sy} stroke="#e5e7eb" strokeWidth="1" />);
+                }
+                return lines;
+            }, [range, offset, PIXELS_PER_UNIT]);
+
+            const axisTicks = useMemo(() => {
+                const ticks = [];
+                const extendedRange = range * 2;
+                const tickSize = 4;
+                const originScreenX = toScreenX(0);
+                const originScreenY = toScreenY(0);
+                for (let i = -Math.ceil(extendedRange); i <= Math.ceil(extendedRange); i++) {
+                    if (i === 0) continue; 
+                    const sx = toScreenX(i);
+                    const sy = toScreenY(i);
+                    if (sx >= -20 && sx <= VIEWBOX_SIZE + 20) ticks.push(<line key={`xt-${i}`} x1={sx} y1={originScreenY - tickSize} x2={sx} y2={originScreenY + tickSize} stroke={axesColor} strokeWidth={Math.max(1, axesStrokeWidth - 0.5)} />);
+                    if (sy >= -20 && sy <= VIEWBOX_SIZE + 20) ticks.push(<line key={`yt-${i}`} x1={originScreenX - tickSize} y1={sy} x2={originScreenX + tickSize} y2={sy} stroke={axesColor} strokeWidth={Math.max(1, axesStrokeWidth - 0.5)} />);
+                }
+                return ticks;
+            }, [range, offset, PIXELS_PER_UNIT, axesColor, axesStrokeWidth]);
+
+            const labels = useMemo(() => {
+                const items = [];
+                const extendedRange = range * 2;
+                for (let i = -Math.ceil(extendedRange); i <= Math.ceil(extendedRange); i++) {
+                    if (i === 0) continue;
+                    const sx = toScreenX(i);
+                    const sy = toScreenY(i);
+                    const originX = toScreenX(0);
+                    const originY = toScreenY(0);
+                    if (sx >= 0 && sx <= VIEWBOX_SIZE) items.push(<text key={`xl${i}`} x={sx} y={isNegativeMode ? originY - 12 : originY + 18} textAnchor="middle" style={tickStyle}>{formatNumber(i)}</text>);
+                    if (sy >= 0 && sy <= VIEWBOX_SIZE) items.push(<text key={`yl${i}`} x={originX - 8} y={sy + 4} textAnchor="end" style={tickStyle}>{formatNumber(i)}</text>);
+                }
+                return items;
+            }, [range, offset, PIXELS_PER_UNIT, isNegativeMode, tickStyle]);
+
+            const pathData = useMemo(() => {
+                if (Math.abs(a) < 0.0001) return "";
+                let d = "";
+                let isFirst = true;
+                const minX = -range * 3, maxX = range * 3;
+                for (let x = minX; x <= maxX; x += STEP) {
+                    const y = a * x * x;
+                    const sx = toScreenX(x);
+                    const sy = toScreenY(y);
+                    if (sx < -VIEWBOX_SIZE || sx > VIEWBOX_SIZE * 2 || sy < -VIEWBOX_SIZE || sy > VIEWBOX_SIZE * 2) continue;
+                    if (isFirst) { d += `M ${sx} ${sy}`; isFirst = false; } else { d += ` L ${sx} ${sy}`; }
+                }
+                return d;
+            }, [a, range, offset, PIXELS_PER_UNIT]);
+
+            const autoRelativePos = useMemo(() => {
+                if (Math.abs(a) < 0.001) return { x: 0, y: 0 };
+                let x = range * 0.5;
+                let y = a * x * x;
+                if (Math.abs(y) > range * 0.7) {
+                    const targetY = a > 0 ? range * 0.7 : -range * 0.7;
+                    x = Math.sqrt(targetY / a);
+                    y = targetY;
+                }
+                return { x: x * PIXELS_PER_UNIT, y: -y * PIXELS_PER_UNIT };
+            }, [a, range, PIXELS_PER_UNIT]);
+
+            const finalLabelPos = manualLabelPos || autoRelativePos;
+            const labelScreenX = HALF_SIZE + finalLabelPos.x + offset.x;
+            const labelScreenY = HALF_SIZE + finalLabelPos.y + offset.y;
+            const originX = toScreenX(0);
+            const originY = toScreenY(0);
+            const isVisible = (x, y) => { const sx = toScreenX(x); const sy = toScreenY(y); return sx >= 0 && sx <= VIEWBOX_SIZE && sy >= 0 && sy <= VIEWBOX_SIZE; };
+
+            const renderLabel = () => {
+                if (a === 1) return <text x="0" y="0" dominantBaseline="middle" textAnchor="start" style={customTextStyle}>y = x²</text>;
+                if (a === -1) return <text x="0" y="0" dominantBaseline="middle" textAnchor="start" style={customTextStyle}>y = -x²</text>;
+                if (displayMode === 'decimal' || Number.isInteger(a)) return <text x="0" y="0" dominantBaseline="middle" textAnchor="start" style={customTextStyle}>y = {formatNumber(a)}x²</text>;
+                const { n, d } = toFraction(a);
+                const isNegative = a < 0;
+                const scale = textFontSize / 14; 
+                return (
+                    <g>
+                        <text x="0" y="0" dominantBaseline="middle" textAnchor="start" style={customTextStyle}>y = {isNegative ? '- ' : ''}</text>
+                        <g transform={`translate(${isNegative ? 40 * scale : 32 * scale}, 0)`}>
+                            <text x={10 * scale} y={-8 * scale} textAnchor="middle" dominantBaseline="auto" style={customTextStyle}>{formatNumber(n)}</text>
+                            <line x1="0" y1="0" x2={20 * scale} y2="0" stroke={textColor} strokeWidth="1.5" />
+                            <text x={10 * scale} y={14 * scale} textAnchor="middle" dominantBaseline="auto" style={customTextStyle}>{formatNumber(d)}</text>
+                        </g>
+                        <text x={isNegative ? 75 * scale : 65 * scale} y="0" dominantBaseline="middle" textAnchor="start" style={customTextStyle}>x²</text>
+                    </g>
+                );
+            };
+
+            const renderDraggableTick = (val, baseX, baseY, axis, index) => {
+                const key = `${index}-${axis}`;
+                const manualOffset = pointLabelOffsets[key] || { x: 0, y: 0 };
+                const finalX = baseX + manualOffset.x;
+                const finalY = baseY + manualOffset.y;
+                const isHovered = activePointLabelDrag?.key === key;
+                let content;
+                if (displayMode === 'decimal' || Number.isInteger(val)) {
+                    content = <text x={0} y={0} textAnchor={axis === 'y' ? "end" : "middle"} dominantBaseline="middle" style={tickStyle}>{formatNumber(Math.round(val * 100) / 100)}</text>;
+                } else {
+                    const { n, d } = toFraction(val);
+                    const tickFontSize = Math.max(10, textFontSize - 3);
+                    const scale = tickFontSize / 11;
+                    content = (
+                        <g transform={axis === 'y' ? `translate(-${10*scale}, 0)` : "translate(0, 0)"}>
+                            <text x="0" y={-5*scale} textAnchor="middle" style={tickStyle}>{formatNumber(n)}</text>
+                            <line x1={-8*scale} y1="0" x2={8*scale} y2="0" stroke={textColor} strokeWidth="1" />
+                            <text x="0" y={8*scale} textAnchor="middle" style={tickStyle}>{formatNumber(d)}</text>
+                        </g>
+                    );
+                }
+                return (
+                    <g transform={`translate(${finalX}, ${finalY})`} onMouseDown={(e) => handlePointLabelMouseDown(e, key)} className={`cursor-move transition-transform ${isHovered ? 'scale-110' : ''}`}>
+                        <rect x={axis === 'y' ? -35 : -15} y={-12} width={axis === 'y' ? 40 : 30} height={24} fill="transparent" />
+                        {content}
+                    </g>
+                );
+            };
+
+            const renderedYValues = new Set();
+            
+            // Render Table (HTML)
+            const renderTableFormula = () => {
+                const style = { fontFamily: textFontFamily, fontSize: `${textFontSize}px`, color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none' };
+                if (Math.abs(a) === 1) return <div className="flex items-center justify-center whitespace-nowrap" style={style}><span className="italic mr-1">y =</span><span>{a === -1 ? '-' : ''}</span><span className="italic">x²</span></div>;
+                if (displayMode === 'decimal' || Number.isInteger(a)) return <div className="flex items-center justify-center whitespace-nowrap" style={style}><span className="italic mr-1">y =</span><span>{formatNumber(a)}</span><span className="italic">x²</span></div>;
+                const { n, d } = toFraction(a);
+                if (d === 1) return <div className="flex items-center justify-center whitespace-nowrap" style={style}><span className="italic mr-1">y =</span><span>{formatNumber(n)}</span><span className="italic">x²</span></div>;
+                return (
+                    <div className="flex items-center justify-center gap-1" style={style}>
+                        <span className="italic">y =</span>
+                        <div className="flex flex-col items-center justify-center leading-none mx-0.5">
+                            <div className="text-center">{formatNumber(n)}</div>
+                            <div className="w-full h-[1.5px] bg-current my-[2px]"></div>
+                            <div className="text-center">{formatNumber(d)}</div>
+                        </div>
+                        <span className="italic">x²</span>
+                    </div>
+                );
+            };
+
+            // Canvas Copy Table
+            const copyTableToClipboard = async () => {
+                const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d'); if (!ctx) return;
+                const baseScale = textFontSize / 14;
+                const cellWidth = Math.max(60, 60 * baseScale), labelWidth = Math.max(140, 140 * baseScale), rowHeight = Math.max(40, 40 * baseScale), headerHeight = Math.max(60, 60 * baseScale);
+                const totalWidth = labelWidth + pointsX.length * cellWidth, totalHeight = rowHeight + headerHeight;
+                canvas.width = totalWidth; canvas.height = totalHeight;
+                ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, totalWidth, totalHeight);
+                ctx.strokeStyle = '#000000'; ctx.lineWidth = 2; ctx.strokeRect(1, 1, totalWidth-2, totalHeight-2);
+                ctx.beginPath(); ctx.moveTo(0, rowHeight); ctx.lineTo(totalWidth, rowHeight); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(labelWidth, 0); ctx.lineTo(labelWidth, totalHeight);
+                for(let i=1; i<pointsX.length; i++) { const x = labelWidth + i * cellWidth; ctx.moveTo(x, 0); ctx.lineTo(x, totalHeight); }
+                ctx.stroke();
+
+                const applyTextStyles = (isItalicLocal = false) => {
+                    const weight = textBold ? 'bold' : 'normal'; const style = isItalicLocal || textItalic ? 'italic' : 'normal';
+                    ctx.font = `${style} ${weight} ${textFontSize}px "${textFontFamily}"`; ctx.fillStyle = textColor;
+                };
+                const drawTextWithUnderline = (text, x, y) => {
+                    ctx.fillText(text, x, y);
+                    if (textUnderline) {
+                        const width = ctx.measureText(text).width;
+                        ctx.beginPath(); ctx.lineWidth = 1; ctx.moveTo(x - width/2, y + textFontSize/2 + 2); ctx.lineTo(x + width/2, y + textFontSize/2 + 2); ctx.stroke();
+                    }
+                };
+                const drawFraction = (n, d, x, y, fontSize = textFontSize) => {
+                     const weight = textBold ? 'bold' : 'normal'; const style = textItalic ? 'italic' : 'normal';
+                     ctx.font = `${style} ${weight} ${fontSize}px "${textFontFamily}"`;
+                     const spacing = fontSize / 2 + 2;
+                     ctx.fillText(n, x, y - spacing + 2); ctx.fillText(d, x, y + spacing + 2);
+                     const w = Math.max(ctx.measureText(n).width, ctx.measureText(d).width) + 4;
+                     ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - w/2, y + 2); ctx.lineTo(x + w/2, y + 2); ctx.stroke();
+                };
+
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                applyTextStyles(); drawTextWithUnderline('x', labelWidth / 2, rowHeight / 2);
+                
+                // Formula Header
+                const formulaCenterY = rowHeight + headerHeight / 2; const formulaCenterX = labelWidth / 2;
+                if (Math.abs(a) === 1 || Number.isInteger(a) || displayMode === 'decimal') {
+                    applyTextStyles(true);
+                    let text = Math.abs(a) === 1 ? (a === 1 ? "y = x²" : "y = -x²") : `y = ${formatNumber(a)}x²`;
+                    drawTextWithUnderline(text, formulaCenterX, formulaCenterY);
+                } else {
+                    const f = toFraction(a);
+                    if (f.d === 1) {
+                         applyTextStyles(true);
+                         let text = f.n === 1 ? "y = x²" : (f.n === -1 ? "y = -x²" : `y = ${formatNumber(f.n)}x²`);
+                         drawTextWithUnderline(text, formulaCenterX, formulaCenterY);
+                    } else {
+                         // Fraction
+                         applyTextStyles(true);
+                         const yEqW = ctx.measureText("y = ").width; const xSqW = ctx.measureText("x²").width; const fracW = 30 * baseScale;
+                         const totalW = yEqW + fracW + xSqW;
+                         let startX = formulaCenterX - totalW/2 + yEqW/2;
+                         drawTextWithUnderline("y =", startX, formulaCenterY);
+                         startX += yEqW/2 + fracW/2;
+                         applyTextStyles(); drawFraction(formatNumber(f.n), formatNumber(f.d), startX, formulaCenterY, textFontSize + 2);
+                         startX += fracW/2 + xSqW/2;
+                         applyTextStyles(true); drawTextWithUnderline("x²", startX, formulaCenterY);
+                    }
+                }
+
+                // Values
+                pointsX.forEach((px, i) => {
+                    const centerX = labelWidth + i * cellWidth + cellWidth / 2;
+                    applyTextStyles(); drawTextWithUnderline(formatNumber(px), centerX, rowHeight / 2);
+                    const py = a * px * px;
+                    const yCenterY = rowHeight + headerHeight / 2;
+                    if (displayMode === 'fraction') {
+                        const {n, d} = toFraction(py);
+                        if (d !== 1) { drawFraction(formatNumber(n), formatNumber(d), centerX, yCenterY, textFontSize); }
+                        else { applyTextStyles(); drawTextWithUnderline(formatNumber(n), centerX, yCenterY); }
+                    } else {
+                        applyTextStyles(); drawTextWithUnderline(formatNumber(Math.round(py*100)/100), centerX, yCenterY);
+                    }
+                });
+
+                canvas.toBlob(async (blob) => {
+                    if (blob) { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); setTableCopyStatus('copied'); setTimeout(() => setTableCopyStatus('idle'), 2000); }
+                });
+            };
+
+            return (
+                <div className="w-full h-full bg-white rounded-lg shadow-inner border border-gray-200 relative group overflow-hidden">
+                    <div className="absolute top-4 right-4 flex flex-col gap-2 z-20">
+                        <div className="bg-white/90 backdrop-blur rounded-lg shadow-sm border border-gray-200 p-1 flex flex-col">
+                            <button onClick={onZoomIn} disabled={range <= 2} className="p-2 hover:bg-blue-50 text-gray-700 rounded transition-colors disabled:opacity-40" title="Phóng to"><ZoomIn size={18} /></button>
+                            <button onClick={onZoomOut} disabled={range >= 20} className="p-2 hover:bg-blue-50 text-gray-700 rounded transition-colors disabled:opacity-40" title="Thu nhỏ"><ZoomOut size={18} /></button>
+                        </div>
+                        <div className="bg-white/90 backdrop-blur rounded-lg shadow-sm border border-gray-200 p-1 flex flex-col gap-1 mt-1">
+                            <button onClick={() => setIsPanMode(!isPanMode)} className={`p-2 rounded transition-colors ${isPanMode ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-700'}`} title={isPanMode ? "Tắt chế độ di chuyển" : "Bật chế độ di chuyển (Kéo thả)"}>{isPanMode ? <Hand size={18} /> : <MousePointer2 size={18} />}</button>
+                            {(offset.x !== 0 || offset.y !== 0) && (<button onClick={handleResetView} className="p-2 hover:bg-red-50 text-red-600 rounded transition-colors animate-fade-in" title="Reset view"><RotateCcw size={18} /></button>)}
+                            <button onClick={() => setShowGrid(!showGrid)} className={`p-2 rounded transition-colors ${showGrid ? 'bg-gray-100 text-gray-800' : 'text-gray-400 hover:bg-gray-50'}`} title={showGrid ? "Ẩn lưới" : "Hiện lưới"}><Grid size={18} /></button>
+                            <div className="h-[1px] bg-gray-200 w-full my-0.5"></div>
+                            <button onClick={handleCopyImage} className={`p-2 rounded transition-colors ${copyStatus === 'copied' ? 'bg-green-100 text-green-700' : 'hover:bg-blue-50 text-blue-600'}`} title="Sao chép ảnh"><Check size={18} className={copyStatus === 'copied' ? "block" : "hidden"} /><Camera size={18} className={copyStatus === 'copied' ? "hidden" : "block"} /></button>
+                        </div>
+                    </div>
+                    {a === 0 && (<div className="absolute inset-0 flex items-center justify-center z-10 bg-black/20 backdrop-blur-[2px] pointer-events-none"><div className="bg-white border-4 border-orange-500 text-orange-800 p-6 rounded-2xl shadow-2xl max-w-md text-center"><p className="font-bold text-xl uppercase mb-2">⚠️ Chú ý</p><p className="text-base font-semibold bg-orange-100 p-2 rounded">a = 0: Hàm suy biến thành y = 0</p></div></div>)}
+                    
+                    {showTable && (
+                        <div className={`absolute z-30 bg-white/95 backdrop-blur shadow-lg border-2 border-gray-700 rounded overflow-hidden transition-all duration-500 ${isNegativeMode ? 'top-4 left-4' : 'bottom-4 left-4'}`}>
+                            <div className="bg-orange-100 border-b border-orange-200 px-3 py-1 text-xs font-bold text-orange-800 flex justify-between items-center">
+                                <span>Bảng giá trị</span>
+                                <button onClick={copyTableToClipboard} className={`p-1 rounded hover:bg-orange-200 transition-colors ${tableCopyStatus === 'copied' ? 'text-green-600' : 'text-gray-600'}`} title="Copy as Image">{tableCopyStatus === 'copied' ? <Check size={14} /> : <Copy size={14} />}</button>
+                            </div>
+                            <table className="text-sm border-collapse" style={{ fontFamily: textFontFamily, fontSize: `${textFontSize}px` }}>
+                                <tbody>
+                                    <tr className="border-b border-gray-300">
+                                        <td className="p-2 border-r border-gray-300 font-serif italic font-bold bg-gray-50 text-center min-w-[100px]" style={{color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none'}}>x</td>
+                                        {pointsX.map((px, i) => (<td key={i} className="p-2 border-r border-gray-300 text-center min-w-[40px] font-medium" style={{color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none'}}>{formatNumber(px)}</td>))}
+                                    </tr>
+                                    <tr>
+                                        <td className="p-2 border-r border-gray-300 font-serif italic font-bold bg-orange-50 text-center min-w-[100px] align-middle">{renderTableFormula()}</td>
+                                        {pointsX.map((px, i) => {
+                                            const py = a * px * px;
+                                            return (<td key={i} className="p-2 border-r border-gray-300 text-center font-bold text-blue-700 align-middle">
+                                                {displayMode === 'fraction' ? (() => {
+                                                    const {n, d} = toFraction(py);
+                                                    return d === 1 ? <span style={{color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none'}}>{formatNumber(n)}</span> 
+                                                    : <div className="flex flex-col items-center leading-none text-xs" style={{fontSize: `${textFontSize * 0.9}px`}}><span style={{color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal'}}>{formatNumber(n)}</span><div className="w-full h-[1px] bg-current my-[1px]" style={{backgroundColor: textColor}}></div><span style={{color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal'}}>{formatNumber(d)}</span></div>
+                                                })() : <span style={{color: textColor, fontWeight: textBold ? 'bold' : 'normal', fontStyle: textItalic ? 'italic' : 'normal', textDecoration: textUnderline ? 'underline' : 'none'}}>{formatNumber(Math.round(py*100)/100)}</span>}
+                                            </td>);
+                                        })}
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+
+                    <div className="w-full h-full overflow-auto flex items-center justify-center p-2 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent">
+                        <svg ref={svgRef} viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`} className={`min-w-[600px] min-h-[600px] select-none z-1 ${isPanMode ? (isGraphDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'}`} preserveAspectRatio="xMidYMid meet" onMouseDown={handleGraphMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseLeave}>
+                            {showGrid && <g>{gridLines}</g>}
+                            <g>{axisTicks}</g>
+                            <line x1={0} y1={originY} x2={VIEWBOX_SIZE} y2={originY} stroke={axesColor} strokeWidth={axesStrokeWidth} />
+                            <polyline points={`${VIEWBOX_SIZE-10},${originY-5} ${VIEWBOX_SIZE},${originY} ${VIEWBOX_SIZE-10},${originY+5}`} fill="none" stroke={axesColor} strokeWidth={axesStrokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+                            <text x={VIEWBOX_SIZE - 20} y={originY + (isNegativeMode ? -10 : 20)} style={customTextStyle}>x</text>
+                            <line x1={originX} y1={VIEWBOX_SIZE} x2={originX} y2={0} stroke={axesColor} strokeWidth={axesStrokeWidth} />
+                            <polyline points={`${originX-5},10 ${originX},0 ${originX+5},10`} fill="none" stroke={axesColor} strokeWidth={axesStrokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+                            <text x={originX + 10} y={20} style={customTextStyle}>y</text>
+                            <text x={originX - 15} y={originY + (isNegativeMode ? -8 : 15)} style={customTextStyle}>O</text>
+                            {a !== 0 && (<path d={pathData} fill="none" stroke={graphColor} strokeWidth={graphStrokeWidth} strokeLinecap="round" strokeLinejoin="round" className="transition-all duration-300 ease-out" />)}
+                            <g>{labels}</g>
+                            {showPoints && a !== 0 && pointsX.map((px, i) => {
+                                const py = a * px * px; if (!isVisible(px, py) || (Math.abs(px) < 0.001)) return null;
+                                const sx = toScreenX(px); const sy = toScreenY(py);
+                                const yKey = py.toFixed(5); const shouldRenderY = !renderedYValues.has(yKey); if(shouldRenderY) renderedYValues.add(yKey);
+                                const xLabelY = originY + (isNegativeMode ? -12 : 18);
+                                const isXInt = isInteger(px); const isYInt = isInteger(py);
+                                return (<g key={`sp-${i}`} className="animate-fade-in"><line x1={sx} y1={originY} x2={sx} y2={sy} stroke="#9ca3af" strokeWidth="1.5" strokeDasharray="4 4" /><line x1={originX} y1={sy} x2={sx} y2={sy} stroke="#9ca3af" strokeWidth="1.5" strokeDasharray="4 4" />{!isXInt && renderDraggableTick(px, sx, xLabelY, 'x', i)}{shouldRenderY && !isYInt && renderDraggableTick(py, originX - 8, sy, 'y', i)}<circle cx={sx} cy={sy} r={pointRadius} fill={pointColor} /></g>);
+                            })}
+                            {Math.abs(a) > 0.001 && (<g transform={`translate(${labelScreenX}, ${labelScreenY})`} onMouseDown={handleLabelMouseDown} className={`transition-colors duration-150 ${isLabelDragging ? 'cursor-grabbing' : 'cursor-move'}`}><rect x="-10" y="-15" width="100" height="30" fill="transparent" /><g className="select-none">{renderLabel()}</g></g>)}
+                            <circle cx={originX} cy={originY} r={pointRadius} fill={graphColor} />
+                            <text x={VIEWBOX_SIZE - 15} y={VIEWBOX_SIZE - 15} textAnchor="end" fill="#9ca3af" fillOpacity="0.3" fontSize="14" style={{ fontFamily: 'cursive, sans-serif', fontWeight: 'bold', pointerEvents: 'none', userSelect: 'none' }}>Design by Thầy Dũng</text>
+                        </svg>
+                    </div>
+                </div>
+            );
+        };
+
+        // 5. Controls
+        const Controls = ({ 
+            a, setA, onOpenInfo, range, setRange, onZoomIn, onZoomOut, onSimulationComplete,
+            pointsX, setPointsX, showPoints, setShowPoints,
+            graphColor, setGraphColor, axesColor, setAxesColor, pointColor, setPointColor,
+            graphStrokeWidth, setGraphStrokeWidth, axesStrokeWidth, setAxesStrokeWidth, pointRadius, setPointRadius,
+            textFontSize, setTextFontSize, textFontFamily, setTextFontFamily, textColor, setTextColor,
+            textBold, setTextBold, textItalic, setTextItalic, textUnderline, setTextUnderline,
+            displayMode, setDisplayMode, showTable, setShowTable
+        }) => {
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [speed, setSpeed] = useState(100); 
+            const intervalRef = useRef(null);
+            const waitTicksRef = useRef(0);
+            const [textA, setTextA] = useState(formatNumber(a));
+            const [isInputFocused, setIsInputFocused] = useState(false);
+            const [error, setError] = useState(null);
+            const [showCustomize, setShowCustomize] = useState(false);
+
+            useEffect(() => { if (!isInputFocused) { setTextA(formatNumber(a)); setError(null); } }, [a, isInputFocused]);
+
+            useEffect(() => {
+                if (isPlaying) {
+                    intervalRef.current = window.setInterval(() => {
+                        setA((prevA) => {
+                            if (prevA >= 10) { setIsPlaying(false); if (onSimulationComplete) setTimeout(() => onSimulationComplete(), 100); return 10; }
+                            if (Math.abs(prevA) < 0.001) {
+                                const requiredTicks = 3000 / speed;
+                                if (waitTicksRef.current < requiredTicks) { waitTicksRef.current += 1; return 0; } 
+                                else { waitTicksRef.current = 0; return 0.1; }
+                            }
+                            return Math.round((prevA + 0.1) * 10) / 10;
+                        });
+                    }, speed);
+                } else { if (intervalRef.current) { window.clearInterval(intervalRef.current); intervalRef.current = null; } }
+                return () => { if (intervalRef.current) window.clearInterval(intervalRef.current); };
+            }, [isPlaying, speed, setA, onSimulationComplete]);
+
+            const togglePlay = () => { const next = !isPlaying; setIsPlaying(next); if (next) { setA(-10); waitTicksRef.current = 0; setError(null); } };
+            const handleSliderChange = (e) => { setIsPlaying(false); setA(parseFloat(e.target.value)); };
+            const handleInputChange = (e) => {
+                const valStr = e.target.value; setTextA(valStr); setIsPlaying(false);
+                if (valStr === '' || valStr === '-') return;
+                const val = parseFloat(valStr.replace(',', '.'));
+                if (isNaN(val)) return;
+                if (val < -10 || val > 10) { setError("Chỉ nhập từ -10 đến 10"); return; }
+                setError(null); setA(val);
+            };
+            const handleInputBlur = () => { setIsInputFocused(false); if (textA === '' || textA === '-' || error) { setTextA(formatNumber(a)); setError(null); } };
+            const handleStepA = (dir) => {
+                setIsPlaying(false);
+                let nextVal = dir === 'up' ? a + 0.1 : a - 0.1;
+                nextVal = Math.round(nextVal * 10) / 10;
+                if (nextVal > 10) nextVal = 10; if (nextVal < -10) nextVal = -10;
+                setA(nextVal); setError(null);
+            };
+            const handlePointChange = (index, valStr) => { const val = parseFloat(valStr.replace(',', '.')); const pts = [...pointsX]; if(!isNaN(val)) { pts[index] = val; setPointsX(pts); } };
+            const renderCoefficient = () => {
+                if (a === 0) return <span style={{ color: graphColor }}>0</span>;
+                if (a === 1) return null;
+                if (a === -1) return <span style={{ color: graphColor }}>-</span>;
+                if (displayMode === 'decimal') return <span style={{ color: graphColor }}>{formatNumber(a)}</span>;
+                const { n, d } = toFraction(a);
+                if (d === 1) return <span style={{ color: graphColor }}>{formatNumber(n)}</span>;
+                return <span className="inline-block text-center align-middle mx-1" style={{ color: graphColor }}><span className="block border-b border-current leading-none pb-[1px] mb-[1px] text-[0.9em]">{n}</span><span className="block leading-none text-[0.9em]">{d}</span></span>;
+            };
+
+            return (
+                <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200 h-full flex flex-col overflow-y-auto max-h-[85vh] lg:max-h-none scrollbar-hide">
+                    <div className="flex justify-between items-center mb-4 border-b pb-3 shrink-0">
+                        <h2 className="text-xl font-bold text-gray-800 uppercase tracking-wide">Điều khiển</h2>
+                        <button onClick={onOpenInfo} className="text-blue-600 hover:text-blue-800 transition-colors p-2 rounded-full hover:bg-blue-50" title="Thông tin bài học"><Info size={24} /></button>
+                    </div>
+                    <div className="space-y-5 flex-1">
+                        <div className="relative p-4 bg-gray-50 rounded-lg border border-gray-200 group">
+                            <p className="text-gray-500 text-xs mb-1 uppercase font-semibold tracking-wider text-center">Hàm số hiện tại</p>
+                            <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white border border-gray-200 rounded-md p-0.5 flex">
+                                <button onClick={() => setDisplayMode('decimal')} className={`px-2 py-0.5 text-[10px] font-bold rounded ${displayMode === 'decimal' ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}>0,5</button>
+                                <button onClick={() => setDisplayMode('fraction')} className={`px-2 py-0.5 text-[10px] font-bold rounded ${displayMode === 'fraction' ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}>1/2</button>
+                            </div>
+                            <div className="text-3xl font-serif italic font-bold text-gray-800 transition-colors duration-300 flex items-center justify-center min-h-[48px]"><span>y = </span>{renderCoefficient()}<span>x²</span></div>
+                            <div className="mt-2 text-xs h-4 text-center">{a > 0 ? <span className="font-medium flex items-center justify-center gap-1 animate-fade-in" style={{color: graphColor}}><span className="inline-block w-1.5 h-1.5 rounded-full" style={{backgroundColor: graphColor}}></span> Parabol mở lên</span> : a < 0 ? <span className="font-medium flex items-center justify-center gap-1 animate-fade-in" style={{color: graphColor}}><span className="inline-block w-1.5 h-1.5 rounded-full" style={{backgroundColor: graphColor}}></span> Parabol mở xuống</span> : <span className="text-gray-500 font-medium">—</span>}</div>
+                        </div>
+
+                        <div className="flex flex-col gap-3">
+                            <div className="flex items-center gap-3 relative">
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <label className="text-sm font-bold text-gray-700 whitespace-nowrap">Hệ số a =</label>
+                                    <div className="flex items-center border border-gray-300 rounded overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 transition-all">
+                                        <button onClick={() => handleStepA('down')} className="px-2 py-1.5 bg-gray-50 hover:bg-gray-200 text-gray-600 border-r border-gray-300 active:bg-gray-300 transition-colors"><Minus size={12} strokeWidth={3} /></button>
+                                        <input type="text" value={textA} onChange={handleInputChange} onFocus={() => setIsInputFocused(true)} onBlur={handleInputBlur} placeholder="0,0" className={`w-14 px-1 py-1 text-center font-bold text-lg text-gray-800 outline-none ${error ? 'bg-red-50 text-red-600' : 'bg-white'}`} />
+                                        <button onClick={() => handleStepA('up')} className="px-2 py-1.5 bg-gray-50 hover:bg-gray-200 text-gray-600 border-l border-gray-300 active:bg-gray-300 transition-colors"><Plus size={12} strokeWidth={3} /></button>
+                                    </div>
+                                </div>
+                                <div className="flex-1 min-w-[60px]"><input type="range" min="-10" max="10" step="0.1" value={a} onChange={handleSliderChange} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 hover:accent-blue-700" /></div>
+                                <button onClick={togglePlay} className={`p-2 rounded-full shadow-sm border transition-all shrink-0 ${isPlaying ? 'bg-red-50 border-red-200 text-red-600 hover:bg-red-100' : 'bg-green-50 border-green-200 text-green-600 hover:bg-green-100'}`}>{isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}</button>
+                            </div>
+                            {error && <div className="text-xs text-red-600 font-semibold bg-red-50 px-2 py-1 rounded border border-red-100 animate-fade-in">⚠️ {error}</div>}
+                            <div className="flex items-center justify-between pt-3 border-t border-dashed border-gray-200 gap-2">
+                                <div className="flex items-center gap-2 flex-1"><span className="text-xs text-gray-400 font-medium whitespace-nowrap">Tốc độ</span><input type="range" min="1" max="100" defaultValue="60" onChange={(e) => setSpeed(220 - (parseInt(e.target.value) * 2))} className="flex-1 h-1 bg-gray-100 rounded-lg appearance-none cursor-pointer accent-gray-400 hover:accent-gray-500" /></div>
+                            </div>
+                        </div>
+
+                        <div className="border border-gray-200 rounded overflow-hidden">
+                            <button onClick={() => setShowCustomize(!showCustomize)} className="w-full flex items-center justify-between p-3 bg-gray-50 hover:bg-gray-100 transition-colors"><div className="flex items-center gap-2 text-sm font-bold text-gray-700"><Settings size={18} /><span>Tùy chỉnh hiển thị</span></div><span className="text-gray-400 text-xs">{showCustomize ? 'Thu gọn' : 'Mở rộng'}</span></button>
+                            {showCustomize && (
+                                <div className="p-4 bg-white space-y-4 animate-fade-in border-t border-gray-200">
+                                    <div className="space-y-1"><div className="flex justify-between items-center"><label className="text-xs font-bold text-gray-600">Độ lớn đơn vị (Zoom)</label></div><input type="range" min="2" max="20" step="1" value={22 - range} onChange={(e) => setRange(22 - parseInt(e.target.value))} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600" /><div className="flex justify-between text-[10px] text-gray-400"><span>Nhỏ</span><span>Lớn</span></div></div>
+                                    <div className="h-[1px] bg-gray-100 w-full"></div>
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-bold text-gray-500 uppercase flex items-center gap-1"><Type size={12} /> Tùy chỉnh chữ (Word Copy)</label>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <select value={textFontFamily} onChange={(e) => setTextFontFamily(e.target.value)} className="text-xs border border-gray-300 rounded p-1 bg-white outline-none"><option value="Arial">Arial</option><option value="Times New Roman">Times New Roman</option><option value="Verdana">Verdana</option><option value="Courier New">Courier New</option><option value="Segoe UI">Segoe UI</option><option value="Tahoma">Tahoma</option></select>
+                                            <div className="flex items-center border border-gray-300 rounded bg-white px-2"><span className="text-[10px] text-gray-400 mr-1">Size</span><input type="number" min="8" max="32" value={textFontSize} onChange={(e) => setTextFontSize(Number(e.target.value))} className="w-full text-xs p-1 outline-none" /></div>
+                                        </div>
+                                        <div className="flex items-center gap-2 justify-between">
+                                            <div className="flex items-center gap-2 border border-gray-300 rounded p-1 px-2 bg-white flex-1"><span className="text-[10px] text-gray-400">Màu</span><input type="color" value={textColor} onChange={(e) => setTextColor(e.target.value)} className="w-5 h-5 p-0 border-0 rounded cursor-pointer" /></div>
+                                            <div className="flex border border-gray-300 rounded overflow-hidden"><button onClick={() => setTextBold(!textBold)} className={`p-1.5 hover:bg-gray-100 ${textBold ? 'bg-blue-100 text-blue-600' : 'text-gray-600'}`}><Bold size={14} /></button><div className="w-[1px] bg-gray-200"></div><button onClick={() => setTextItalic(!textItalic)} className={`p-1.5 hover:bg-gray-100 ${textItalic ? 'bg-blue-100 text-blue-600' : 'text-gray-600'}`}><Italic size={14} /></button><div className="w-[1px] bg-gray-200"></div><button onClick={() => setTextUnderline(!textUnderline)} className={`p-1.5 hover:bg-gray-100 ${textUnderline ? 'bg-blue-100 text-blue-600' : 'text-gray-600'}`}><Underline size={14} /></button></div>
+                                        </div>
+                                    </div>
+                                    <div className="h-[1px] bg-gray-100 w-full"></div>
+                                    <div className="grid grid-cols-3 gap-2"><div className="flex flex-col gap-1 items-center"><label className="text-[10px] font-semibold text-gray-500">Đồ thị</label><input type="color" value={graphColor} onChange={(e) => setGraphColor(e.target.value)} className="w-8 h-8 p-0 border-0 rounded cursor-pointer" /></div><div className="flex flex-col gap-1 items-center"><label className="text-[10px] font-semibold text-gray-500">Trục tọa độ</label><input type="color" value={axesColor} onChange={(e) => setAxesColor(e.target.value)} className="w-8 h-8 p-0 border-0 rounded cursor-pointer" /></div><div className="flex flex-col gap-1 items-center"><label className="text-[10px] font-semibold text-gray-500">Điểm</label><input type="color" value={pointColor} onChange={(e) => setPointColor(e.target.value)} className="w-8 h-8 p-0 border-0 rounded cursor-pointer" /></div></div>
+                                    <div className="h-[1px] bg-gray-100 w-full"></div>
+                                    <div className="grid grid-cols-2 gap-3"><div className="flex flex-col gap-1"><label className="text-[10px] font-semibold text-gray-500">Nét đồ thị</label><select value={graphStrokeWidth} onChange={(e) => setGraphStrokeWidth(parseInt(e.target.value))} className="text-xs border border-gray-300 rounded p-1 bg-white outline-none"><option value={1}>Rất mảnh</option><option value={2}>Mảnh</option><option value={3}>Vừa</option><option value={5}>To</option></select></div><div className="flex flex-col gap-1"><label className="text-[10px] font-semibold text-gray-500">Nét trục</label><select value={axesStrokeWidth} onChange={(e) => setAxesStrokeWidth(parseInt(e.target.value))} className="text-xs border border-gray-300 rounded p-1 bg-white outline-none"><option value={1}>Rất mảnh</option><option value={2}>Mảnh</option><option value={3}>Vừa</option><option value={4}>To</option></select></div></div>
+                                    <div className="flex flex-col gap-1"><label className="text-[10px] font-semibold text-gray-500">Độ lớn điểm</label><select value={pointRadius} onChange={(e) => setPointRadius(parseInt(e.target.value))} className="text-xs border border-gray-300 rounded p-1 bg-white outline-none w-full"><option value={2}>Chấm nhỏ (Dot)</option><option value={3}>Nhỏ</option><option value={4}>Vừa</option><option value={5}>Lớn</option></select></div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="border-t border-gray-200 pt-4 mt-2">
+                            <div className="flex justify-between items-center mb-3">
+                                <h3 className="text-sm font-bold text-gray-700 uppercase">Bảng giá trị (x;y)</h3>
+                                <div className="flex gap-2">
+                                    <button onClick={() => setShowTable(!showTable)} className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${showTable ? 'text-red-600 bg-red-50 hover:bg-red-100 px-2 py-1 rounded' : 'text-blue-600 hover:text-blue-800'}`} title={showTable ? "Ẩn bảng giá trị" : "Hiện bảng giá trị trên đồ thị"}>{showTable ? <CheckSquare size={16} /> : <Square size={16} />}{showTable ? 'Ẩn bảng giá trị' : 'Hiện bảng giá trị'}</button>
+                                    <div className="w-[1px] h-4 bg-gray-300"></div>
+                                    <button onClick={() => setShowPoints(!showPoints)} className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${showPoints ? 'text-blue-600' : 'text-gray-600 hover:text-blue-600'}`} title="Hiển thị/Ẩn điểm trên đồ thị">{showPoints ? <CheckSquare size={16} /> : <Square size={16} />} Điểm</button>
+                                </div>
+                            </div>
+                            <div className="bg-gray-50 rounded border border-gray-200 p-2">
+                                <div className="grid grid-cols-5 gap-2 text-center text-sm font-semibold mb-2 text-gray-500"><div className="col-span-2 text-right pr-2">Giá trị x</div><div className="col-span-1 text-gray-300">|</div><div className="col-span-2 text-left pl-2">Giá trị y</div></div>
+                                <div className="space-y-2">
+                                    {pointsX.map((xVal, idx) => {
+                                        const yVal = a * xVal * xVal;
+                                        return (<div key={idx} className="grid grid-cols-5 gap-2 items-center"><div className="col-span-2"><input type="text" className="w-full text-center border border-gray-300 rounded py-1 text-sm font-medium focus:ring-1 focus:ring-blue-500 outline-none" value={formatNumber(xVal)} onChange={(e) => handlePointChange(idx, e.target.value)} placeholder="x" /></div><div className="col-span-1 flex justify-center text-gray-400">→</div><div className="col-span-2 text-center py-1 rounded text-sm font-bold bg-white border border-gray-200" style={{color: graphColor}}>{formatNumber(Math.round(yVal * 1000) / 1000)}</div></div>);
+                                    })}
+                                </div>
+                                <div className="mt-2 text-[10px] text-center text-gray-400 italic">(Nhập giá trị x để thấy sự tương ứng)</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 6. App
+        const App = () => {
+            const [coefficientA, setCoefficientA] = useState(1);
+            const [isInfoOpen, setIsInfoOpen] = useState(false);
+            const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+            const [isAuthorOpen, setIsAuthorOpen] = useState(false);
+            const [range, setRange] = useState(10);
+            const [pointsX, setPointsX] = useState([-2, -1, 0, 1, 2]);
+            const [showPoints, setShowPoints] = useState(true);
+            const [showTable, setShowTable] = useState(false);
+            const [graphColor, setGraphColor] = useState('#2563eb');
+            const [axesColor, setAxesColor] = useState('#374151');
+            const [pointColor, setPointColor] = useState('#9C190D');
+            const [graphStrokeWidth, setGraphStrokeWidth] = useState(3);
+            const [axesStrokeWidth, setAxesStrokeWidth] = useState(2);
+            const [pointRadius, setPointRadius] = useState(3);
+            const [textFontSize, setTextFontSize] = useState(14);
+            const [textFontFamily, setTextFontFamily] = useState('Times New Roman');
+            const [textColor, setTextColor] = useState('#000000');
+            const [textBold, setTextBold] = useState(false);
+            const [textItalic, setTextItalic] = useState(false);
+            const [textUnderline, setTextUnderline] = useState(false);
+            const [displayMode, setDisplayMode] = useState('decimal');
+            const [viewMode, setViewMode] = useState('normal');
+
+            const handleZoomIn = () => setRange(prev => Math.max(2, prev - 1));
+            const handleZoomOut = () => setRange(prev => Math.min(20, prev + 1));
+            
+            const getContainerStyle = () => {
+                switch (viewMode) {
+                    case 'fullscreen': return 'fixed inset-0 z-[100] w-screen h-screen rounded-none';
+                    case 'minimized': return 'h-[40px] resize-none overflow-hidden';
+                    default: return 'h-[600px] resize overflow-hidden';
+                }
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col font-sans bg-gray-100 pb-6">
+                    <header className={`bg-white shadow-sm border-b border-gray-200 sticky top-0 z-20 ${viewMode === 'fullscreen' ? 'hidden' : 'block'}`}>
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                            <div className="flex items-center gap-2"><div className="w-8 h-8 bg-blue-600 rounded flex items-center justify-center text-white font-serif font-bold text-xl italic">P</div><h1 className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight">Mô phỏng Đồ thị y = ax²</h1></div>
+                            <div className="flex items-center gap-3"><div className="text-xs sm:text-sm text-gray-500 font-medium hidden sm:block">Toán học Lớp 9</div><button onClick={() => setIsAuthorOpen(true)} className="w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-600 hover:bg-blue-100 hover:text-blue-600 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500" title="Thông tin tác giả"><span className="font-serif font-bold italic text-lg">i</span></button></div>
+                        </div>
+                    </header>
+                    <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 ${viewMode === 'fullscreen' ? 'p-0 max-w-none' : 'max-w-7xl'}`}>
+                        <div className="flex flex-col lg:flex-row gap-6 h-full items-start">
+                            <div className={`w-full lg:w-1/3 lg:min-w-[320px] ${viewMode === 'fullscreen' ? 'hidden' : 'block'}`}>
+                                <div className="lg:sticky lg:top-24 flex flex-col gap-4">
+                                    <Controls a={coefficientA} setA={setCoefficientA} onOpenInfo={() => setIsInfoOpen(true)} range={range} setRange={setRange} onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onSimulationComplete={() => setIsSummaryOpen(true)} pointsX={pointsX} setPointsX={setPointsX} showPoints={showPoints} setShowPoints={setShowPoints} graphColor={graphColor} setGraphColor={setGraphColor} axesColor={axesColor} setAxesColor={setAxesColor} pointColor={pointColor} setPointColor={setPointColor} graphStrokeWidth={graphStrokeWidth} setGraphStrokeWidth={setGraphStrokeWidth} axesStrokeWidth={axesStrokeWidth} setAxesStrokeWidth={setAxesStrokeWidth} pointRadius={pointRadius} setPointRadius={setPointRadius} textFontSize={textFontSize} setTextFontSize={setTextFontSize} textFontFamily={textFontFamily} setTextFontFamily={setTextFontFamily} textColor={textColor} setTextColor={setTextColor} textBold={textBold} setTextBold={setTextBold} textItalic={textItalic} setTextItalic={setTextItalic} textUnderline={textUnderline} setTextUnderline={setTextUnderline} displayMode={displayMode} setDisplayMode={setDisplayMode} showTable={showTable} setShowTable={setShowTable} />
+                                    <div className="text-center text-sm text-gray-500 italic">Phát triển bởi Thầy Nguyễn Chí Dũng</div>
+                                </div>
+                            </div>
+                            <div className={`w-full flex flex-col items-start ${viewMode === 'fullscreen' ? 'h-screen' : 'lg:w-2/3'}`}>
+                                <div className={`w-full bg-white shadow-sm border border-gray-200 flex flex-col relative transition-all duration-300 ${getContainerStyle()} ${viewMode === 'normal' ? 'rounded-lg' : ''}`}>
+                                    <div className="h-10 bg-gray-100 border-b border-gray-200 flex items-center justify-between px-3 shrink-0 select-none">
+                                        <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-blue-500"></div><span className="font-bold text-gray-600 text-xs uppercase tracking-wide">Màn hình đồ thị</span></div>
+                                        <div className="flex items-center gap-1">
+                                            <button onClick={() => setViewMode('minimized')} className={`p-1.5 rounded hover:bg-gray-200 text-gray-500 hover:text-gray-800 transition-colors ${viewMode === 'minimized' ? 'bg-gray-200 text-gray-800' : ''}`} title="Thu nhỏ (Minimize)"><Minus size={14} strokeWidth={3} /></button>
+                                            <button onClick={() => setViewMode('normal')} className={`p-1.5 rounded hover:bg-gray-200 text-gray-500 hover:text-gray-800 transition-colors ${viewMode === 'normal' ? 'bg-gray-200 text-gray-800' : ''}`} title="Khôi phục (Restore)"><Square size={12} strokeWidth={3} /></button>
+                                            <button onClick={() => setViewMode('fullscreen')} className={`p-1.5 rounded hover:bg-red-50 text-gray-500 hover:text-red-600 transition-colors ${viewMode === 'fullscreen' ? 'bg-red-50 text-red-600' : ''}`} title="Toàn màn hình (Maximize)"><Maximize2 size={12} strokeWidth={3} /></button>
+                                        </div>
+                                    </div>
+                                    <div className="flex-1 relative w-full h-full overflow-hidden bg-white p-1">
+                                        {viewMode !== 'minimized' && (
+                                            <ParabolaGraph a={coefficientA} range={range} onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} pointsX={pointsX} showPoints={showPoints} graphColor={graphColor} axesColor={axesColor} pointColor={pointColor} graphStrokeWidth={graphStrokeWidth} axesStrokeWidth={axesStrokeWidth} pointRadius={pointRadius} textFontSize={textFontSize} textFontFamily={textFontFamily} textColor={textColor} textBold={textBold} textItalic={textItalic} textUnderline={textUnderline} displayMode={displayMode} showTable={showTable} />
+                                        )}
+                                        {viewMode === 'normal' && (<div className="absolute bottom-0 right-0 pointer-events-none p-1 z-10"><Grip className="text-gray-300 w-4 h-4 rotate-90" /></div>)}
+                                    </div>
+                                </div>
+                                {viewMode === 'normal' && (<div className="w-full mt-4 text-center text-sm text-gray-500 italic">* Đồ thị được vẽ trên hệ trục tọa độ Oxy với lưới ô vuông tiêu chuẩn.</div>)}
+                            </div>
+                        </div>
+                    </main>
+                    <InfoModal isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)} />
+                    <SummaryModal isOpen={isSummaryOpen} onClose={() => setIsSummaryOpen(false)} />
+                    <AuthorModal isOpen={isAuthorOpen} onClose={() => setIsAuthorOpen(false)} />
+                </div>
+            );
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
